@@ -75,6 +75,34 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+func TestLeadingZeroBytes(t *testing.T) {
+	for _, tt := range []struct {
+		encoding *Encoding
+		decoded  []byte
+		encoded  string
+	}{
+		{Base58Encoding, []byte{}, ""},
+		{Base58Encoding, []byte{0}, "1"},
+		{Base58Encoding, []byte{0, 0}, "11"},
+		{Base58Encoding, []byte{0, 1}, "12"},
+		{Base58Encoding, []byte{0, 2}, "13"},
+		{Base58Encoding, []byte{0, 0, 58}, "1121"},
+		{Base62Encoding, []byte{0, 0, 62}, "0010"},
+		{NewEncoding("ab"), []byte{0, 0, 2}, "aaba"},
+	} {
+		if got := tt.encoding.EncodeToString(tt.decoded); got != tt.encoded {
+			t.Errorf("EncodeToString(%x) = %q, want %q", tt.decoded, got, tt.encoded)
+		}
+		got, err := tt.encoding.DecodeString(tt.encoded)
+		if err != nil || !bytes.Equal(got, tt.decoded) {
+			t.Errorf("DecodeString(%q) = %x, %v, want %x", tt.encoded, got, err, tt.decoded)
+		}
+		if max := tt.encoding.DecodedLen(len(tt.encoded)); max < len(tt.decoded) {
+			t.Errorf("DecodedLen(%d) = %d, need at least %d", len(tt.encoded), max, len(tt.decoded))
+		}
+	}
+}
+
 func TestBase62EncodeDecode(t *testing.T) {
 	bytez := []byte{0x01, 0xaa, 0xff}
 	for _, b := range bytez {
