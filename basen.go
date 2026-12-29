@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strings"
 )
 
 // Base58Encoding is the standard base58 encoding, which is the alternate base64 encoding defined in RFC 4648
@@ -49,7 +50,7 @@ func NewEncoding(alphabet string) *Encoding {
 	return enc
 }
 
-// EncodedLen returns the length in bytes of the encoding of an input buffer of length n.
+// EncodedLen returns the maximum encoded length of an input buffer of length n.
 func (e *Encoding) EncodedLen(n int) int {
 	return int(math.Ceil(float64(n*8) / e.bitsPerEncodedByte))
 }
@@ -57,7 +58,9 @@ func (e *Encoding) EncodedLen(n int) int {
 // DecodedLen returns the maximum length in bytes of the decoded data
 // corresponding to n bytes of encoded data.
 func (e *Encoding) DecodedLen(n int) int {
-	return int(math.Ceil(float64(n) * e.bitsPerEncodedByte / 8))
+	// Each leading zero digit expands to one byte. An all-zero input
+	// therefore sets the upper bound for any byte alphabet.
+	return n
 }
 
 // EncodeBigIntToString returns the encoding of src.
@@ -93,11 +96,18 @@ func (e *Encoding) EncodeInt64ToString(n int64) string {
 	return string(b)
 }
 
-// EncodeToString returns the encoding of src.
+// EncodeToString returns the encoding of src. Each leading zero byte is
+// represented by the first character of the alphabet.
 func (e *Encoding) EncodeToString(src []byte) string {
-	n := new(big.Int)
-	n.SetBytes(src)
-	return e.EncodeBigIntToString(n)
+	zeros := 0
+	for zeros < len(src) && src[zeros] == 0 {
+		zeros++
+	}
+	encoded := e.EncodeBigIntToString(new(big.Int).SetBytes(src[zeros:]))
+	if zeros == 0 {
+		return encoded
+	}
+	return strings.Repeat(string(e.alphabet[:1]), zeros) + encoded
 }
 
 type errInvalidCharacter struct {
@@ -131,7 +141,7 @@ func (e *Encoding) DecodeStringToBigInt(s string) (*big.Int, error) {
 	n := new(big.Int)
 	idx := new(big.Int)
 
-	cap := e.DecodedLen(len(s))
+	cap := int(math.Ceil(float64(len(s)) * e.bitsPerEncodedByte / 8))
 	n.SetBytes(make([]byte, cap))
 
 	for _, c := range s {
@@ -146,13 +156,23 @@ func (e *Encoding) DecodeStringToBigInt(s string) (*big.Int, error) {
 	return n, nil
 }
 
-// DecodeString returns the bytes represented by the encoded string s.
+// DecodeString returns the bytes represented by s, including leading zero bytes.
 func (e *Encoding) DecodeString(s string) ([]byte, error) {
-	b, err := e.DecodeStringToBigInt(s)
+	zeros := 0
+	for zeros < len(s) && e.decodeMap[s[zeros]] == 0 {
+		zeros++
+	}
+	b, err := e.DecodeStringToBigInt(s[zeros:])
 	if err != nil {
 		return nil, err
 	}
-	return b.Bytes(), nil
+	magnitude := b.Bytes()
+	if zeros == 0 {
+		return magnitude, nil
+	}
+	result := make([]byte, zeros+len(magnitude))
+	copy(result[zeros:], magnitude)
+	return result, nil
 }
 
 func reverse(b []byte) {
